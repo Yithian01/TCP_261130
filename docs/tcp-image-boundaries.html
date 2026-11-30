@@ -1,0 +1,398 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TCP에서 연속으로 보낸 이미지의 경계 구분하기</title>
+  <style>
+    :root {
+      --forest: #182820;
+      --grid: #26392d;
+      --parchment: #f5e4ba;
+      --ink: #332719;
+      --gold: #ad7838;
+      --border: #674523;
+      --green: #294d35;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--forest); }
+    body {
+      max-width: 960px;
+      margin: clamp(16px, 5vw, 56px) auto;
+      padding: 0 0 18px;
+      color: var(--ink);
+      font: 16px/1.8 "Malgun Gothic", system-ui, sans-serif;
+      overflow-wrap: break-word;
+    }
+    h1, h2, h3 { line-height: 1.4; }
+    h1 {
+      margin: 0 0 1.25rem;
+      border-bottom: 4px double var(--gold);
+      padding-bottom: 1rem;
+      color: var(--green);
+      font-size: clamp(1.65rem, 5vw, 2.7rem);
+      text-shadow: 2px 2px 0 #d6bf87;
+    }
+    h1::before {
+      content: "";
+      display: block;
+      width: 34px;
+      height: 34px;
+      margin-bottom: 0.6rem;
+      background: linear-gradient(#557059 0 71%, #956124 71%);
+      clip-path: polygon(41% 0, 59% 0, 59% 12%, 65% 12%, 65% 62%, 85% 62%, 85% 76%, 59% 76%, 59% 90%, 68% 90%, 68% 100%, 32% 100%, 32% 90%, 41% 90%, 41% 76%, 15% 76%, 15% 62%, 35% 62%, 35% 12%, 41% 12%);
+    }
+    h2 {
+      margin: 2.25rem 0 1rem;
+      border: 2px solid #a77c45;
+      border-left: 6px solid var(--green);
+      background: #ebd29c;
+      padding: 0.45em 0.7em;
+      color: #243e2d;
+      font-size: clamp(1.1rem, 3vw, 1.45rem);
+    }
+    h3 { margin-top: 1.6rem; color: #734820; font-size: 1.1rem; }
+    strong { color: #664018; }
+    ol, ul { padding-inline-start: 1.65rem; }
+    li + li { margin-top: 0.65rem; }
+    li::marker { color: #664018; font-family: Consolas, monospace; }
+    code { font-family: Consolas, "Malgun Gothic", monospace; }
+    :not(pre) > code { padding: 0.1em 0.25em; background: #e9d39f; color: #3e2a15; }
+    pre {
+      border: 2px solid var(--border);
+      border-left: 4px solid #c0924f;
+      box-shadow: 4px 4px 0 #c9aa71;
+      background: #262218;
+      color: #ffdf9c;
+      padding: 0.9rem 1rem;
+      overflow-x: auto;
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+    @media (max-width: 920px) { body { margin-inline: 12px; } }
+    @media print {
+      html, body, h2, pre, :not(pre) > code { background: white; color: black; }
+      body, h2, pre { border-color: #777; box-shadow: none; outline: none; }
+      body { margin-top: 0; }
+      h1, h3, strong, li::marker { color: black; text-shadow: none; }
+    }
+    .table-wrap { overflow-x: auto; margin: 1rem 0; }
+    table { width: 100%; border-collapse: collapse; background: #f9ecd0; line-height: 1.55; }
+    caption { padding-bottom: 0.45rem; text-align: left; font-weight: 700; color: var(--green); }
+    th, td { padding: 0.55rem 0.65rem; border: 1px solid #a77c45; vertical-align: top; text-align: left; }
+    thead th { background: #314a35; color: #fff2cf; }
+    tbody th { background: #ebd29c; }
+    td code { white-space: nowrap; }
+    .frames { display: flex; flex-wrap: wrap; align-items: center; gap: 0.85rem; margin: 1rem 0; }
+    .frame { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 2px solid var(--border); background: #7d5b32; box-shadow: 3px 3px 0 #c9aa71; }
+    .tile { padding: 0.25em 0.5em; color: #fff2cf; background: #314a35; font-weight: 700; }
+    .tile.payload { background: #f9ecd0; color: var(--ink); }
+    .sequence { list-style: none; counter-reset: step; padding: 0; }
+    .sequence li { position: relative; counter-increment: step; margin: 0 0 1.15rem; padding: 0.65rem 0.75rem 0.65rem 3.2rem; border: 2px solid #a77c45; background: #f9ecd0; }
+    .sequence li::before { content: counter(step, decimal-leading-zero); position: absolute; top: 0.65rem; left: 0.65rem; padding: 0 0.35rem; color: #fff2cf; background: #314a35; font-family: Consolas, monospace; }
+    .sequence li:not(:last-child)::after { content: ""; position: absolute; bottom: -1.15rem; left: 1.35rem; width: 4px; height: 1rem; background: #a77c45; }
+    @media print { th, td, thead th, .tile, .sequence li::before { color: black; background: white; } }
+    h1, .chapter {
+      border: 3px solid #bd965b;
+      outline: 1px solid #503921;
+      box-shadow: 6px 6px 0 rgb(16 23 17 / 75%);
+      padding: clamp(14px, 3.5vw, 32px);
+    }
+    h1 { margin-bottom: 32px; background: rgb(245 228 186 / 87%); }
+    .chapter {
+      margin: 0 0 32px;
+      background: rgb(var(--sheet-rgb) / 57%);
+    }
+    .chapter > h2 { margin-top: 0; background: rgb(235 210 156 / 72%); }
+    table { background: transparent; }
+    thead th { background: rgb(32 58 43 / 93%); }
+    tbody th { background: rgb(235 210 156 / 38%); }
+    tbody td { background: rgb(255 246 221 / 27%); }
+    th, td { border-color: #765635; }
+    caption { color: #233e2c; }
+    .sequence li { background: rgb(255 246 221 / 32%); border-color: #765635; }
+    pre { background: rgb(38 34 24 / 93%); }
+    @media (max-width: 1000px) { body { margin-inline: 14px; } }
+    @media print {
+      html { background: white; }
+      h1, .chapter { box-shadow: none; outline: none; background: white; }
+      .chapter { margin-bottom: 18px; }
+      thead th, tbody th, tbody td, .chapter > h2, .sequence li, pre { background: white; color: black; }
+    }
+    .chapter { border-color: var(--theme-edge); color: #100b07; }
+    .chapter.shop      { --sheet-rgb: 255 231 178; --theme-edge: #d7a65a; --theme-dark: #653317; --theme-color: #a74429; --theme-light: #ffdf94; }
+    .chapter.inventory { --sheet-rgb: 224 247 203; --theme-edge: #9dad63; --theme-dark: #263a21; --theme-color: #537940; --theme-light: #dceba7; }
+    .chapter.treasure   { --sheet-rgb: 248 229 249; --theme-edge: #c49ad5; --theme-dark: #482947; --theme-color: #784681; --theme-light: #f9d889; }
+    .chapter.forge      { --sheet-rgb: 255 223 198; --theme-edge: #d68e65; --theme-dark: #502b24; --theme-color: #984c31; --theme-light: #ffbb82; }
+    .chapter-label {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      width: fit-content;
+      margin: 0 0 0.75rem;
+      padding: 0.25rem 0.7rem;
+      border: 2px solid var(--theme-edge);
+      background: var(--theme-dark);
+      color: var(--theme-light);
+      font-weight: 700;
+    }
+    .chapter-label::before { content: ""; flex: 0 0 24px; height: 24px; background: var(--theme-light); }
+    .shop .chapter-label::before {
+      background: repeating-linear-gradient(90deg, var(--theme-light) 0 5px, var(--theme-color) 5px 9px);
+      clip-path: polygon(17% 12%, 83% 12%, 83% 25%, 96% 25%, 96% 46%, 87% 46%, 87% 87%, 71% 87%, 71% 60%, 29% 60%, 29% 87%, 13% 87%, 13% 46%, 4% 46%, 4% 25%, 17% 25%);
+    }
+    .inventory .chapter-label::before {
+      background: linear-gradient(to bottom, var(--theme-light) 62%, var(--theme-color) 62% 82%, var(--theme-light) 82%);
+      clip-path: polygon(33% 4%, 67% 4%, 67% 23%, 79% 23%, 79% 33%, 91% 33%, 91% 88%, 80% 88%, 80% 96%, 20% 96%, 20% 88%, 9% 88%, 9% 33%, 21% 33%, 21% 23%, 33% 23%);
+    }
+    .treasure .chapter-label::before {
+      background: linear-gradient(var(--theme-light) 42%, var(--theme-color) 42% 58%, var(--theme-light) 58%);
+      clip-path: polygon(17% 15%, 83% 15%, 83% 25%, 94% 25%, 94% 85%, 6% 85%, 6% 25%, 17% 25%);
+    }
+    .forge .chapter-label::before {
+      clip-path: polygon(3% 19%, 97% 19%, 97% 35%, 82% 35%, 82% 46%, 65% 46%, 65% 70%, 80% 70%, 80% 87%, 22% 87%, 22% 70%, 37% 70%, 37% 47%, 19% 47%, 19% 36%, 3% 36%);
+    }
+    .chapter > h2 {
+      border-color: var(--theme-edge);
+      border-left-color: var(--theme-color);
+      background: rgb(var(--sheet-rgb) / 80%);
+      color: var(--theme-dark);
+    }
+    .chapter > h2:not(:first-of-type) { margin-top: 2rem; }
+    .chapter thead th { background: var(--theme-dark); color: #fff6e4; }
+    .chapter caption, .chapter strong { color: inherit; }
+    .chapter .sequence li::before { background: var(--theme-dark); }
+    @media print {
+      .chapter-label, .chapter thead th, .chapter > h2 { background: white; color: black; }
+    }
+
+    body { max-width: none; margin: 0; padding: 0; }
+    .story-scene {
+      padding: clamp(36px, 7vw, 100px) 0;
+      background-image: linear-gradient(to bottom, var(--forest), rgb(255 232 184 / 11%) 10%, rgb(255 232 184 / 11%) 90%, var(--forest)), var(--scene-art);
+      background-position: center;
+      background-repeat: no-repeat;
+      background-size: cover;
+    }
+    .story-scene > h1, .story-scene > .chapter { width: min(960px, calc(100% - 28px)); margin-inline: auto; }
+    .chapter {
+      --rim: clamp(31px, 6vw, 64px);
+      position: relative;
+      margin-block: 0;
+      padding: calc(var(--rim) + 8px) calc(var(--rim) + clamp(6px, 1vw, 14px));
+      border: 0;
+      outline: none;
+    }
+    .ornate-frame {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template: var(--rim) 1fr var(--rim) / var(--rim) 1fr var(--rim);
+      grid-template-areas: "nw n ne" "w . e" "sw s se";
+      pointer-events: none;
+    }
+    .frame-tile { background-position: left top; background-repeat: no-repeat; background-size: contain; }
+    .frame-tile.horizontal { background-repeat: repeat-x; background-size: auto 100%; }
+    .frame-tile.vertical { background-repeat: repeat-y; background-size: 100% auto; }
+    .frame-lock {
+      grid-area: s;
+      z-index: 1;
+      justify-self: center;
+      width: var(--rim);
+      background: url(frames/tiles/treasure-lock.png) center bottom / auto 100% no-repeat;
+    }
+    @media print {
+      body { margin: 0; }
+      .story-scene { padding: 0; background: none; }
+      .story-scene > .chapter { width: auto; padding: 12px; border: 1px solid #777; }
+      .ornate-frame { display: none; }
+    }
+    .story-scene { --blend: clamp(48px, 7vw, 96px); position: relative; isolation: isolate; background: transparent; padding-block: max(var(--blend), 5vw); }
+    .story-scene::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--scene-art) center / cover no-repeat; }
+    .story-scene + .story-scene::before { top: calc(0px - var(--blend)); mask-image: linear-gradient(to bottom, transparent, black var(--blend)); }
+    .chapter { background: color-mix(in srgb, var(--theme-dark) 86%, transparent); color: #fff6df; font-weight: 600; }
+    .chapter .table-wrap { color: #fff8e8; }
+    .chapter tbody td, .chapter tbody th, .chapter .sequence li { background: rgb(24 19 16 / 72%); }
+    .chapter h2 { font-size: clamp(1.35rem, 3.2vw, 1.9rem); font-weight: 800; }
+    .chapter h3, .chapter caption, .chapter strong { color: #ffdf9e; font-weight: 800; }
+    .chapter-label { font-size: 1.05rem; }
+    .guide { display: grid; grid-template-columns: minmax(108px, 32%) 1fr; align-items: center; gap: clamp(12px, 3vw, 32px); background: var(--theme-dark); border: 2px solid var(--theme-edge); margin: 0 0 1.25rem; padding-right: 1rem; }
+    .portrait { aspect-ratio: 1; background: url("raid-scenes/guides.png") var(--portrait-position) / 200% 200% no-repeat; }
+    .guide p { margin: .4rem 0; }
+    .guide b { color: var(--theme-light); font-size: 1.15rem; }
+    @media (max-width: 520px) { .guide { grid-template-columns: 1fr; gap: 0; padding: 0; } .guide div:last-child { padding: .6rem .8rem; } }
+    @media print { .story-scene::before { display: none; } .chapter, .guide { background: white; color: black; } }
+  </style>
+</head>
+<body>
+  <div class="story-scene" style="--scene-art: url(raid-scenes/approach.png)">
+  <h1>용의 성채 원정기 · TCP 패킷의 경계를 찾아서</h1>
+  <section class="chapter shop" aria-label="상점">
+    <div class="ornate-frame" aria-hidden="true">
+      <span class="frame-tile" style="grid-area: nw; background-image: url(frames/tiles/shop-nw.png)"></span>
+      <span class="frame-tile horizontal" style="grid-area: n; background-image: url(frames/tiles/shop-n.png)"></span>
+      <span class="frame-tile" style="grid-area: ne; background-image: url(frames/tiles/shop-ne.png)"></span>
+      <span class="frame-tile vertical" style="grid-area: w; background-image: url(frames/tiles/shop-w.png)"></span>
+      <span class="frame-tile vertical" style="grid-area: e; background-image: url(frames/tiles/shop-e.png)"></span>
+      <span class="frame-tile" style="grid-area: sw; background-image: url(frames/tiles/shop-sw.png)"></span>
+      <span class="frame-tile horizontal" style="grid-area: s; background-image: url(frames/tiles/shop-s.png)"></span>
+      <span class="frame-tile" style="grid-area: se; background-image: url(frames/tiles/shop-se.png)"></span>
+    </div>
+    <p class="chapter-label">기 · 성문 앞 물약 상점</p>
+    <div class="guide"><div class="portrait" aria-hidden="true" style="--portrait-position: 0% 0%"></div><div><b>물약 상인 리아</b><p>원정대의 주문서 두 장이 한꺼번에 도착했어요. TCP로 받은 바이트에서 첫 주문이 어디까지인지 찾아볼까요?</p></div></div>
+  <h2>겹쳐 도착한 주문서와 TCP 바이트 순서</h2>
+  <div class="frames">
+    <span class="frame"><span class="tile payload">첫 번째 이미지의 끝</span></span>
+    <span aria-hidden="true">→</span>
+    <span class="frame"><span class="tile payload">두 번째 이미지의 시작</span></span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">TCP가 유지하는 것</th><th scope="col">프로그램이 정해야 하는 것</th></tr></thead>
+      <tbody><tr><td>빨대처럼 바이트를 순서대로 전달한다. 한 번 보낸 데이터가 나뉘어 읽히거나, 여러 번 보낸 데이터가 같이 읽힐 수 있다.</td><td>이미지의 경계. <code>recv()</code>의 반환값은 이번 호출에서 받은 바이트 수다.</td></tr></tbody>
+    </table>
+  </div>
+
+  <h2>데이터 경계를 구분하는 세 가지 규칙</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">규칙</th><th scope="col">전송 블록</th><th scope="col">사용 조건과 비용</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">고정 길이 3 KB</th><td><code>[데이터 1 KB][채움 2 KB]</code></td><td>수신자는 3 KB씩 읽는다. 실제 데이터가 1 KB면 2 KB를 채워 보내야 한다.</td></tr>
+        <tr><th scope="row">가변 길이 + <code>\0</code></th><td><code>[HTML 본문][00]</code></td><td>본문에서 <code>00</code>을 금지하거나 이스케이프 규칙을 정한다. <code>00</code>이 없는 HTML·텍스트에 적용할 수 있다. PNG를 그대로 보내면 본문 속 <code>00</code>을 끝으로 오인할 수 있다.</td></tr>
+        <tr><th scope="row">고정 헤더 + 가변 본문</th><td><code>[길이 2바이트][본문]</code></td><td>헤더에 적힌 바이트 수만큼 읽는다. 본문에 <code>00</code>도 넣을 수 있다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  </section>
+  </div>
+
+  <div class="story-scene" style="--scene-art: url(raid-scenes/encounter.png)">
+  <section class="chapter inventory" aria-label="가방 인벤토리">
+    <div class="ornate-frame" aria-hidden="true">
+      <span class="frame-tile" style="grid-area: nw; background-image: url(frames/tiles/inventory-nw.png)"></span>
+      <span class="frame-tile horizontal" style="grid-area: n; background-image: url(frames/tiles/inventory-n.png)"></span>
+      <span class="frame-tile" style="grid-area: ne; background-image: url(frames/tiles/inventory-ne.png)"></span>
+      <span class="frame-tile vertical" style="grid-area: w; background-image: url(frames/tiles/inventory-w.png)"></span>
+      <span class="frame-tile vertical" style="grid-area: e; background-image: url(frames/tiles/inventory-e.png)"></span>
+      <span class="frame-tile" style="grid-area: sw; background-image: url(frames/tiles/inventory-sw.png)"></span>
+      <span class="frame-tile horizontal" style="grid-area: s; background-image: url(frames/tiles/inventory-s.png)"></span>
+      <span class="frame-tile" style="grid-area: se; background-image: url(frames/tiles/inventory-se.png)"></span>
+    </div>
+    <p class="chapter-label">승 · 원정대의 배낭</p>
+    <div class="guide"><div class="portrait" aria-hidden="true" style="--portrait-position: 100% 0%"></div><div><b>정찰대원 유나</b><p>배낭 속 지도 두루마리에는 길이가 적혀 있어요. 패킷도 앞의 두 바이트를 먼저 읽으면 본문을 얼마나 꺼낼지 알 수 있죠.</p></div></div>
+  <h2>배낭을 열듯, 2바이트 헤더부터 읽기</h2>
+  <div class="frames">
+    <span class="frame"><span class="tile">00 05 · 헤더</span><span class="tile payload">본문 5바이트</span></span>
+    <span aria-hidden="true">→</span>
+    <span class="frame"><span class="tile">00 04 · 헤더</span><span class="tile payload">본문 4바이트</span></span>
+  </div>
+  <ol class="sequence">
+    <li><strong>헤더 모으기.</strong> 먼저 정확히 2바이트를 읽는다. <code>recv()</code>가 1바이트만 반환하면 나머지 1바이트를 이어서 읽는다.</li>
+    <li><strong>길이 해석하기.</strong> 네트워크 바이트 순서에서 <code>00 05</code>는 본문 5바이트를 뜻한다. 길이 정보가 본문 앞에 있으므로 헤더라고 부른다.</li>
+    <li><strong>본문 읽기.</strong> 5바이트를 받으면 애플리케이션 패킷 또는 프레임 하나가 완성된다. 이어서 다음 헤더 2바이트를 읽는다.</li>
+  </ol>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">2바이트 길이 필드</th><th scope="col">표현할 수 있는 길이</th></tr></thead>
+      <tbody><tr><td><code>2^16 = 65,536</code>개 값</td><td><strong>0~65,535바이트</strong>. 최대 길이는 64 KiB(65,536바이트)보다 1바이트 작다.</td></tr></tbody>
+    </table>
+  </div>
+  </section>
+  </div>
+
+  <div class="story-scene" style="--scene-art: url(raid-scenes/battle.png)">
+  <section class="chapter treasure" aria-label="보물상자">
+    <div class="ornate-frame" aria-hidden="true">
+      <span class="frame-tile" style="grid-area: nw; background-image: url(frames/tiles/treasure-nw.png)"></span>
+      <span class="frame-tile horizontal" style="grid-area: n; background-image: url(frames/tiles/treasure-n.png)"></span>
+      <span class="frame-tile" style="grid-area: ne; background-image: url(frames/tiles/treasure-ne.png)"></span>
+      <span class="frame-tile vertical" style="grid-area: w; background-image: url(frames/tiles/treasure-w.png)"></span>
+      <span class="frame-tile vertical" style="grid-area: e; background-image: url(frames/tiles/treasure-e.png)"></span>
+      <span class="frame-tile" style="grid-area: sw; background-image: url(frames/tiles/treasure-sw.png)"></span>
+      <span class="frame-tile horizontal" style="grid-area: s; background-image: url(frames/tiles/treasure-s.png)"></span>
+      <span class="frame-tile" style="grid-area: se; background-image: url(frames/tiles/treasure-se.png)"></span>
+      <span class="frame-lock"></span>
+    </div>
+    <p class="chapter-label">전 · 봉인된 보물상자</p>
+    <div class="guide"><div class="portrait" aria-hidden="true" style="--portrait-position: 0% 100%"></div><div><b>보물 감정사 세라</b><p>용이 깨어났어요! 보석을 옮길 두 대원의 채팅이 한꺼번에 왔네요. 길이 헤더를 따라가며 누가 무슨 말을 했는지 풀어봐요.</p></div></div>
+  <h2>원정대의 암호 풀기 · 채팅 구조체 두 개 복원하기</h2>
+  <pre><code>struct ChatMessage {
+    uint8_t type;
+    uint16_t playerId;
+    std::string text;
+};</code></pre>
+
+  <h3>송신 측</h3>
+  <ol class="sequence">
+    <li><strong>필드를 바이트로 변환.</strong> 본문을 <code>[종류 1바이트][ID 2바이트][UTF-8 문자열]</code> 순서로 만든다. 구조체의 패딩과 <code>std::string</code> 객체는 전송하지 않는다.</li>
+    <li><strong>길이 붙여 보내기.</strong> 본문 앞에 2바이트 길이 헤더를 붙인다. 길이와 ID는 네트워크 바이트 순서를 사용한다.</li>
+  </ol>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">채팅</th><th scope="col">길이 헤더</th><th scope="col">종류</th><th scope="col">ID</th><th scope="col">UTF-8 본문</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">A · 42의 HI</th><td><code>00 05</code></td><td><code>01</code></td><td><code>00 2A</code></td><td><code>48 49</code></td></tr>
+        <tr><th scope="row">B · 7의 BYE</th><td><code>00 06</code></td><td><code>01</code></td><td><code>00 07</code></td><td><code>42 59 45</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>수신 측</h3>
+  <div class="table-wrap">
+    <table id="chat-recv">
+      <caption>수신 버퍼에 여러 프레임의 바이트가 함께 들어오는 예</caption>
+      <thead><tr><th scope="col">호출</th><th scope="col">받은 바이트</th><th scope="col">처리</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">1</th><td><code>00 05 01 00 2A 48</code></td><td>A의 헤더를 읽는다. 본문 5바이트 중 4바이트를 받았다.</td></tr>
+        <tr><th scope="row">2</th><td><code>49 00</code></td><td><code>49</code>까지 붙여 <strong>ID 42의 HI</strong>를 복원한다. 남은 <code>00</code>은 B 헤더의 첫 바이트다.</td></tr>
+        <tr><th scope="row">3</th><td><code>06 01 00 07 42 59 45</code></td><td><code>00 06</code>으로 B의 길이를 읽고, 본문 6바이트에서 <strong>ID 7의 BYE</strong>를 복원한다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>채팅 본문이 종류와 ID에 필요한 최소 3바이트보다 짧으면 잘못된 메시지로 처리한다.</p>
+  </section>
+  </div>
+
+  <div class="story-scene" style="--scene-art: url(raid-scenes/victory.png)">
+  <section class="chapter forge" aria-label="대장간">
+    <div class="ornate-frame" aria-hidden="true">
+      <span class="frame-tile" style="grid-area: nw; background-image: url(frames/tiles/forge-nw.png)"></span>
+      <span class="frame-tile horizontal" style="grid-area: n; background-image: url(frames/tiles/forge-n.png)"></span>
+      <span class="frame-tile" style="grid-area: ne; background-image: url(frames/tiles/forge-ne.png)"></span>
+      <span class="frame-tile vertical" style="grid-area: w; background-image: url(frames/tiles/forge-w.png)"></span>
+      <span class="frame-tile vertical" style="grid-area: e; background-image: url(frames/tiles/forge-e.png)"></span>
+      <span class="frame-tile" style="grid-area: sw; background-image: url(frames/tiles/forge-sw.png)"></span>
+      <span class="frame-tile horizontal" style="grid-area: s; background-image: url(frames/tiles/forge-s.png)"></span>
+      <span class="frame-tile" style="grid-area: se; background-image: url(frames/tiles/forge-se.png)"></span>
+    </div>
+    <p class="chapter-label">결 · 승전 기념 대장간</p>
+    <div class="guide"><div class="portrait" aria-hidden="true" style="--portrait-position: 100% 100%"></div><div><b>대장장이 로아</b><p>원정이 끝났군요. 전승을 새길 도안은 PNG 한 장이에요. 마지막 바이트까지 서버에 도착하면 비로소 작업을 마칠 수 있어요.</p></div></div>
+  <h2>승전 도안 보내기 · PNG와 4바이트 헤더</h2>
+  <p>예제 PNG는 3,084,312바이트라서 2바이트 길이 헤더에 담을 수 없다. 현재 프로젝트는 길이 필드를 4바이트로 사용한다.</p>
+  <div class="frames">
+    <span class="frame"><span class="tile">길이 A · 4바이트</span><span class="tile payload">PNG A</span></span>
+    <span aria-hidden="true">→</span>
+    <span class="frame"><span class="tile">길이 B · 4바이트</span><span class="tile payload">PNG B</span></span>
+  </div>
+  <div class="table-wrap">
+    <table id="png-recv">
+      <caption>이미지 A의 끝과 다음 헤더가 함께 읽히는 예</caption>
+      <thead><tr><th scope="col">호출</th><th scope="col">받은 바이트</th><th scope="col">처리</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">1</th><td><code>[00 00 00 05] A B C</code></td><td>길이 5를 읽고 본문 3바이트를 보관한다.</td></tr>
+        <tr><th scope="row">2</th><td><code>D E [00 00]</code></td><td><code>D E</code>까지 이미지 A로 저장한다. <code>00 00</code>은 다음 헤더에 남긴다.</td></tr>
+        <tr><th scope="row">3</th><td><code>[00 04] F G H I</code></td><td>헤더를 <code>00 00 00 04</code>로 완성하고 이미지 B를 저장한다.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ol class="sequence">
+    <li><strong>클라이언트.</strong> <code>fopen(..., "rb")</code>로 PNG를 연다. <code>htonl()</code>로 변환한 길이와 PNG를 차례로 보낸다. <code>send()</code>가 일부만 처리하면 나머지를 보낸다.</li>
+    <li><strong>서버.</strong> 헤더 4바이트를 모아 <code>ntohl()</code>로 해석하고, 길이가 허용 범위인지 검사한다. <code>fopen(..., "wb")</code>로 파일을 열고 실제로 받은 만큼 <code>fwrite()</code>로 쓴다. 매번 남은 길이까지만 요청하면 다음 헤더는 소켓에 남는다.</li>
+    <li><strong>완료 또는 다음 이미지.</strong> 본문 길이만큼 받으면 파일을 닫는다. 헤더나 본문을 받다가 <code>recv()</code>가 0을 반환하면 해당 전송은 미완료다. 현재 코드는 연결당 한 장을 저장한다. 같은 연결로 여러 장을 받으려면 헤더부터 반복하고 다른 파일 이름으로 저장한다.</li>
+  </ol>
+  </section>
+  </div>
+
+</body>
+</html>

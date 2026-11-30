@@ -6,65 +6,41 @@
 
 #pragma comment(lib, "ws2_32.lib")
 
-bool ReceiveImage(SOCKET socket)
-{
-	u_long size;
-	if (recv(socket, reinterpret_cast<char*>(&size), sizeof(size), MSG_WAITALL) != sizeof(size))
-		return false;
-	u_long remaining = ntohl(size);
-	if (remaining == 0)
-		return false;
-
-	const char* outputPath = "C:/Work/Cpp/TCP_261130/Server/Image.png";
-	const char* partialPath = "C:/Work/Cpp/TCP_261130/Server/Image.png.part";
-	FILE* file = fopen(partialPath, "wb");
-	if (!file)
-	{
-		std::cerr << "Could not open " << partialPath << '\n';
-		return false;
-	}
-
-	char buffer[8192];
-	while (remaining > 0)
-	{
-		int chunkSize = remaining < sizeof(buffer) ? static_cast<int>(remaining) : sizeof(buffer);
-		int received = recv(socket, buffer, chunkSize, 0);
-		if (received <= 0 || fwrite(buffer, 1, received, file) != received)
-			break;
-		remaining -= received;
-	}
-
-	bool closed = fclose(file) == 0;
-	if (remaining == 0 && closed && MoveFileExA(partialPath, outputPath, MOVEFILE_REPLACE_EXISTING))
-		return true;
-
-	remove(partialPath);
-	return false;
-}
-
 int main()
 {
 	WSADATA wsaData;
 	WSAStartup(MAKEWORD(2, 2), &wsaData);
 
-	SOCKET listenSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-	sockaddr_in listenAddress{};
-	listenAddress.sin_family = AF_INET;
-	listenAddress.sin_addr.s_addr = inet_addr("192.168.0.5");
-	listenAddress.sin_port = htons(23033);
+	SOCKET ListenSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	sockaddr_in ListenAddress{};
+	ListenAddress.sin_family = AF_INET;
+	ListenAddress.sin_addr.s_addr = inet_addr("192.168.0.5");
+	ListenAddress.sin_port = htons(23033);
 
-	bind(listenSocket, (sockaddr*)&listenAddress, sizeof(listenAddress));
-	listen(listenSocket, 5);
+	bind(ListenSocket, (sockaddr*)&ListenAddress, sizeof(ListenAddress));
+	listen(ListenSocket, 5);
 
-	SOCKET clientSocket = accept(listenSocket, nullptr, nullptr);
+	SOCKET ClientSocket = accept(ListenSocket, nullptr, nullptr);
 
-	const char SendBuffer[] = "연결했음";
-	send(clientSocket, SendBuffer, sizeof(SendBuffer), 0);
+	FILE* OutFile = fopen("image_copy.png", "wb");
 
-	ReceiveImage(clientSocket);
+	int RecvBytes = 0;
+	do
+	{
+		char Buffer[1024] = { 0, };
+		RecvBytes = recv(ClientSocket, Buffer, sizeof(Buffer), 0);
+		if (RecvBytes <= 0)
+		{
+			break;
+		}
+		size_t WriteSize = fwrite(Buffer, sizeof(char), RecvBytes, OutFile);
+	} while (RecvBytes > 0);
 
-	closesocket(clientSocket);
-	closesocket(listenSocket);
+	fclose(OutFile);
+
+	shutdown(ClientSocket, SD_BOTH);
+	closesocket(ClientSocket);
+	closesocket(ListenSocket);
 	WSACleanup();
 
 	return 0;
