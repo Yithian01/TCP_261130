@@ -19,7 +19,6 @@ int main()
 
 	int X = 10;
 	int Y = 10;
-	int MoveSpeed = 10;
 
 	while (1)
 	{

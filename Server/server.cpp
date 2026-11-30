@@ -70,8 +70,12 @@ int main()
 		memcpy(&Data, &RecvData.Data, ntohs(RecvData.Length));
 
 		MyPlayer.Move(ntohs(Data.X), ntohs(Data.Y));
+
+		system("cls");
+
 		SetPosition(ntohs(Data.X), ntohs(Data.Y));
 		printf("P");
+		fflush(stdout);
 	}
 
 	//while (1)
