@@ -1,0 +1,60 @@
+﻿<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>클라이언트 WASD 입력으로 서버 캐릭터 움직이기</title>
+<style>
+*{box-sizing:border-box}body{max-width:940px;margin:32px auto;padding:0 20px 48px;color:#20332b;font:16px/1.7 "Malgun Gothic",sans-serif}h1,h2{line-height:1.35}h1{border-bottom:4px double #997447;padding-bottom:14px}h2{margin-top:2em}a{color:#22583e}table{width:100%;border-collapse:collapse}th,td{border:1px solid #a8b7a9;padding:9px;text-align:left;vertical-align:top}thead,pre{background:#243c31;color:#fff7df}pre{padding:16px;overflow:auto}code{overflow-wrap:anywhere}.flow{background:#e8efdf;padding:14px;border-left:4px solid #54815d}
+</style></head><body>
+<h1>클라이언트 WASD 입력으로 서버 캐릭터 움직이기</h1>
+<p><strong>사용할 헤더는 <code>&lt;Windows.h&gt;</code>다.</strong> 창 생성과 메시지 처리는 Win32, 캐릭터 그리기는 GDI, 클라이언트 입력 수신은 WinSock이 맡는다. 현재 Server 프로젝트의 콘솔 <code>main()</code>에서도 별도의 그래픽 창을 열 수 있다. 콘솔은 접속 로그를 표시하는 데 쓸 수 있다. <a href="https://learn.microsoft.com/en-us/windows/win32/learnwin32/creating-a-window">Microsoft Learn · 창 생성</a></p>
+<p class="flow">클라이언트에서 D 입력 → 서버가 이동 요청 수신 → 서버의 X 좌표를 1 증가 → 다시 그리기 요청 → 서버 창에 새 위치 표시</p>
+<h2>클라이언트에서 D를 한 번 누르면</h2>
+<table><thead><tr><th>담당</th><th>동작</th><th>예시 결과</th></tr></thead><tbody>
+<tr><th>클라이언트 콘솔</th><td>클라이언트 창에 포커스를 두고 D를 누른다. 클라이언트가 <code>_getch()</code>로 키를 읽어 오른쪽 이동 요청으로 변환하고 <code>send()</code>로 보낸다.</td><td>SDD 제안 형식은 <code>00 01 00 04 03</code>이다. 마지막 바이트 3이 오른쪽을 뜻한다.</td></tr>
+<tr><th>서버의 이동 처리</th><td>서버가 <code>recv()</code>로 완전한 요청을 모아 코드·길이·방향을 검사한다. 격자 안으로 이동할 수 있으면 서버가 보관하는 캐릭터 좌표를 갱신한다.</td><td><code>(10, 5) → (11, 5)</code></td></tr>
+<tr><th>서버의 그래픽 창</th><td>서버가 <code>InvalidateRect()</code>로 다시 그리기를 요청한다. <code>WM_PAINT</code>에서는 저장된 좌표를 읽어 그린다. 창을 가렸다가 다시 열어도 추가 이동은 발생하지 않는다.</td><td>한 칸이 24픽셀이면 캐릭터의 왼쪽 위가 <code>(240, 120) → (264, 120)</code>으로 이동한다.</td></tr>
+</tbody></table>
+<p>위 표는 구현할 동작이다. 현재 <a href="../Client/client.cpp">클라이언트 소스</a>는 서버가 보내는 좌표를 받아 출력한다. 목표 동작을 구현하려면 클라이언트에 키 입력·송신 처리를, 서버에 요청 수신·좌표 갱신·그리기 처리를 연결해야 한다.</p>
+<h2>1. 헤더와 링크 라이브러리</h2>
+<table><thead><tr><th>서버 기능</th><th>헤더</th><th>링크 라이브러리</th></tr></thead><tbody>
+<tr><td>창 생성, 메시지 루프, 화면 갱신 요청</td><td><code>&lt;Windows.h&gt;</code></td><td><code>User32.lib</code></td></tr>
+<tr><td>도형, 브러시 등 GDI 그리기</td><td><code>&lt;Windows.h&gt;</code>를 통해 GDI 선언 사용</td><td><code>Gdi32.lib</code></td></tr>
+<tr><td>TCP 연결과 패킷 수신</td><td><code>&lt;WinSock2.h&gt;</code></td><td><code>Ws2_32.lib</code></td></tr></tbody></table>
+<p>현재 <a href="../Common/Packet.h">Packet.h</a>가 WinSock 2 헤더를 포함하고 <code>Ws2_32.lib</code>를 지정한다. 서버에서 이 헤더를 먼저 포함하면 구형 WinSock 선언과의 충돌을 피할 수 있다.</p>
+<pre><code>#include "Packet.h"
+#include &lt;Windows.h&gt;
+
+#pragma comment(lib, "User32.lib")
+#pragma comment(lib, "Gdi32.lib")</code></pre>
+<h2>2. 창을 열고 유지하는 함수</h2>
+<table><thead><tr><th>시점</th><th>함수·메시지</th><th>역할</th></tr></thead><tbody>
+<tr><td>서버 시작</td><td><code>GetModuleHandleW(nullptr)</code>, <code>RegisterClassExW</code></td><td>현재 프로그램의 인스턴스를 얻고 <code>WNDCLASSEXW.lpfnWndProc</code>에 창 메시지 처리 함수인 <code>WndProc</code>를 등록한다.</td></tr>
+<tr><td>창 표시</td><td><code>CreateWindowExW</code>, <code>ShowWindow</code></td><td>서버 창을 만들고 표시한다. 이후 화면 갱신에 쓸 창 핸들 <code>HWND</code>를 보관한다.</td></tr>
+<tr><td>창 실행 중</td><td><code>GetMessageW</code>, <code>TranslateMessage</code>, <code>DispatchMessageW</code></td><td>메시지를 받아 WndProc에 전달한다. GetMessageW가 양수이면 처리하고, 0이면 종료하며, −1이면 오류를 처리한다.</td></tr>
+<tr><td>위치 변경</td><td><code>InvalidateRect</code></td><td>갱신할 영역을 표시한다. 실제 그리기는 이후 <code>WM_PAINT</code>에서 수행한다.</td></tr>
+<tr><td>화면 그리기</td><td><code>BeginPaint</code>, <code>FillRect</code>, <code>EndPaint</code></td><td>그리기 컨텍스트를 얻어 배경과 캐릭터를 그리고 반환한다. 원형 캐릭터에는 GDI의 <code>Ellipse</code>도 쓸 수 있다.</td></tr>
+<tr><td>창 종료</td><td><code>WM_DESTROY</code>, <code>PostQuitMessage</code>, <code>DefWindowProcW</code></td><td>WM_DESTROY에서 종료 메시지를 게시한다. 직접 처리하지 않은 메시지는 DefWindowProcW에 전달한다.</td></tr></tbody></table>
+<h2>3. TCP 입력과 창을 같은 스레드에서 처리하는 방법</h2>
+<p>현재 <a href="../Server/server.cpp">server.cpp</a>는 <code>accept()</code>에서 접속을 기다린 뒤 고정 좌표를 무한 전송한다. 이 흐름을 창 스레드에 그대로 넣으면 메시지 루프가 돌지 않아 창이 멈춘다. 이 프로젝트에서는 <code>WSAAsyncSelect</code>로 소켓 이벤트를 창 메시지로 받는 방법을 사용할 수 있다. <a href="https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-wsaasyncselect">Microsoft Learn · WSAAsyncSelect</a></p>
+<ol>
+<li>창을 만든 뒤 <code>WSAStartup → socket → bind → listen</code>을 수행한다. 리슨 소켓에 <code>WSAAsyncSelect(listenSocket, hwnd, WM_APP + 1, FD_ACCEPT)</code>를 등록하고 창 메시지 루프에 들어간다.</li>
+<li><code>WM_APP + 1</code>에서 <code>WSAGETSELECTERROR(lParam)</code>로 오류를 먼저 확인하고 <code>WSAGETSELECTEVENT(lParam)</code>으로 이벤트를 구분한다. <code>FD_ACCEPT</code>에서 <code>accept()</code>한 연결 소켓에는 <code>FD_READ | FD_CLOSE</code>를 등록한다.</li>
+<li><code>FD_READ</code>에서 <code>recv()</code>가 돌려준 바이트를 연결별 버퍼에 누적한다. 소켓은 논블로킹 모드이므로 <code>WSAEWOULDBLOCK</code>이면 루프로 복귀한다. 완성된 프레임을 순서대로 처리하고 미완성 바이트는 다음 수신까지 보관한다.</li>
+<li><a href="SDD.md">SDD의 제안 형식</a>에서는 헤더 4바이트의 Length가 1이고 Code가 4인 경우 방향 1바이트를 해석한다. 예를 들어 <code>00 01 00 04 03</code>은 D 입력이다. 서버가 경계를 확인해 좌표를 갱신하고 <code>InvalidateRect(hwnd, nullptr, FALSE)</code>를 호출한다.</li>
+<li><code>FD_CLOSE</code>에서는 남은 수신 데이터를 확인한 뒤 연결을 정리한다. 서버 창을 닫을 때 열린 소켓을 <code>closesocket()</code>으로 닫고 WinSock 사용이 끝나면 <code>WSACleanup()</code>을 호출한다.</li>
+</ol>
+<h2>4. 서버 좌표를 화면 픽셀로 바꾸기</h2>
+<p>아래는 WndProc의 <code>WM_PAINT</code> 처리 예시다. <code>playerX</code>와 <code>playerY</code>는 서버가 보관하는 격자 좌표이며, 한 칸은 24픽셀로 가정한다. 서버 좌표 (10, 5)는 화면의 (240, 120)에서 시작하는 사각형이 된다. 배경부터 다시 칠하면 이전 위치에 잔상이 남지 않는다. <a href="https://learn.microsoft.com/en-us/windows/win32/learnwin32/painting-the-window">Microsoft Learn · WM_PAINT와 그리기</a></p>
+<pre><code>case WM_PAINT: {
+    PAINTSTRUCT ps{};
+    HDC dc = BeginPaint(hwnd, &amp;ps);
+    FillRect(dc, &amp;ps.rcPaint, GetSysColorBrush(COLOR_WINDOW));
+
+    constexpr int cell = 24;
+    int x = playerX * cell;
+    int y = playerY * cell;
+    RECT player{x, y, x + cell, y + cell};
+    FillRect(dc, &amp;player, reinterpret_cast&lt;HBRUSH&gt;(GetStockObject(BLACK_BRUSH)));
+    EndPaint(hwnd, &amp;ps);
+    return 0;
+}</code></pre>
+<p>확인 기준은 클라이언트 콘솔에 포커스를 둔 상태로 D를 한 번 눌렀을 때 서버 그래픽 창의 캐릭터가 오른쪽으로 24픽셀 움직이고, 창을 가렸다가 다시 열어도 현재 위치에 나타나며, 클라이언트 입력이 없는 동안에도 서버 창을 이동하거나 닫을 수 있는 것이다.</p>
+</body></html>

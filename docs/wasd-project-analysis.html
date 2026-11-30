@@ -1,0 +1,34 @@
+﻿<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>WASD 이동 · C++ 프로젝트 구조 분석</title>
+<style>
+*{box-sizing:border-box}html{background:#182820}body{max-width:940px;margin:32px auto;padding:clamp(18px,5vw,54px);background:#f7efd9;color:#28271e;font:16px/1.7 "Malgun Gothic",system-ui,sans-serif}h1,h2{color:#213f30;line-height:1.35}h1{border-bottom:4px double #9b7949;padding-bottom:16px}h2{margin-top:2em}table{width:100%;border-collapse:collapse}th,td{border:1px solid #b9aa88;text-align:left;padding:9px;vertical-align:top}thead th{background:#294935;color:white}.flow{padding:12px 16px;background:#e3e8d3;border-left:4px solid #46724e}.bytes{display:flex;gap:4px;flex-wrap:wrap}.bytes code{background:#294935;color:white;padding:8px 12px}a{color:#245540}code{overflow-wrap:anywhere}li+li{margin-top:6px}
+</style></head><body>
+<h1>WASD 이동 · C++ 프로젝트 구조 분석</h1>
+<p>목표는 클라이언트에서 키를 누르면 서버 화면의 캐릭터가 움직이는 것이다. 현재 소스는 반대 방향의 통신을 구현한다. 서버가 좌표 <strong>(4000, 3521)</strong>을 반복 전송하고 클라이언트가 콘솔에 출력한다.</p>
+<h2>현재 실행 흐름</h2>
+<p class="flow"><strong>서버</strong>가 연결 대기 → <strong>클라이언트</strong>가 접속 → <strong>서버</strong>가 MOVE 좌표 전송 → <strong>클라이언트</strong>가 X·Y 출력</p>
+<table><thead><tr><th>구성</th><th>소스에서 확인한 역할</th></tr></thead><tbody>
+<tr><th><a href="../Server/server.cpp">Server/server.cpp</a></th><td>WinSock 초기화 후 <code>192.168.0.5:23033</code>에 바인딩한다. <code>listen(..., 5)</code> 후 <code>accept()</code>를 한 번 호출한다. 연결된 소켓에 대해 무한 루프에서 같은 이동 패킷을 전송한다. 5는 연결 대기열 설정이다.</td></tr>
+<tr><th><a href="../Client/client.cpp">Client/client.cpp</a></th><td>같은 주소로 <code>connect()</code>한 뒤 <code>MSG_WAITALL</code>로 길이, 코드, 본문을 순서대로 읽는다. 본문을 <code>MovePacket</code>에 복사하고 <code>ntohs()</code>로 좌표를 변환해 <code>printf()</code>로 출력한다.</td></tr>
+<tr><th><a href="../Common/Packet.h">Common/Packet.h</a></th><td>양쪽이 공유하는 헤더다. <code>PacketHeader</code>는 길이와 코드, <code>Packet</code>은 헤더와 65,536바이트 본문 버퍼, <code>MovePacket</code>은 16비트 X·Y를 정의한다. MOVE(1), SPAWN(2), DESTROY(3) 중 서버가 보내는 코드는 MOVE다.</td></tr>
+</tbody></table>
+<p><a href="../TCP_261130.sln">솔루션</a>에는 Server, Client, Common 세 프로젝트가 등록돼 있다. Client와 Server의 프로젝트 파일에서 공용 헤더 경로를 명시한 구성은 <strong>Debug | x64</strong>다. Common은 실행 파일 형식으로 설정돼 있지만 등록된 소스는 헤더 한 개다. <a href="../TCP_261130.slnLaunch.user">실행 프로필</a>은 Server와 Client를 시작 대상으로 지정한다.</p>
+<h2>실제 MOVE 패킷 · 총 8바이트</h2>
+<p class="bytes"><code>00 04 · Length</code><code>00 01 · Code</code><code>0F A0 · X</code><code>0D C1 · Y</code></p>
+<p>앞의 4바이트는 헤더다. <code>Length = 4</code>는 뒤따르는 좌표 본문의 크기다. 서버는 각 16비트 값을 네트워크 바이트 순서로 변환한다. X는 4000, Y는 3521이며, 현재 패킷은 절대 좌표를 표현한다.</p>
+<h2>목표 흐름과 구현 상태</h2>
+<p class="flow"><strong>클라이언트</strong>가 W·A·S·D 입력 감지 → 이동 요청 전송 → <strong>서버</strong>가 요청 해석 → 좌표 갱신 → 서버 화면에 그리기</p>
+<table><thead><tr><th>단계</th><th>현재 상태</th><th>목표에서 필요한 동작</th></tr></thead><tbody>
+<tr><th>① 입력</th><td>클라이언트는 수신 호출에서 대기한다.</td><td>키 입력을 상·하·좌·우 이동 요청으로 변환한다.</td></tr>
+<tr><th>② 전송</th><td>서버만 <code>send()</code>를 호출한다. 공유 형식은 X·Y 좌표를 담는다.</td><td>클라이언트가 방향 또는 이동량을 담아 보낸다. 기존 좌표 통지와 입력 요청을 어떻게 구분할지 정해야 한다.</td></tr>
+<tr><th>③ 위치 갱신</th><td>서버는 반복할 때마다 좌표를 같은 상수로 설정한다. 클라이언트 입력을 읽는 경로가 없다.</td><td>서버가 요청을 수신하고, 보관 중인 플레이어 위치에 이동을 반영한다.</td></tr>
+<tr><th>④ 렌더링</th><td>화면 출력은 클라이언트 콘솔의 좌표 문자열뿐이다.</td><td>갱신된 위치에 캐릭터를 그린다. 서버 콘솔이나 그래픽 창 중 어느 방식으로 표시할지는 현재 소스에서 정해지지 않았다.</td></tr>
+</tbody></table>
+<h2>이동 기능을 붙일 때 영향을 주는 부분</h2>
+<ul>
+<li><strong>본문 길이와 종류.</strong> 클라이언트는 수신한 Code를 검사하지 않고 모든 본문을 4바이트 <code>MovePacket</code>으로 복사한다. 본문 길이가 4보다 크면 대상 범위를 넘어 쓸 수 있다. MOVE는 코드와 본문 길이를 확인한 뒤 해석해야 한다.</li>
+<li><strong>송수신 결과.</strong> 서버는 <code>send()</code>가 8바이트를 모두 처리했는지 확인하지 않는다. 클라이언트도 각 <code>recv()</code>의 반환값을 검사하지 않아 연결 종료나 불완전한 헤더·본문을 정상 데이터처럼 처리할 수 있다.</li>
+<li><strong>루프와 종료.</strong> 서버는 입력이나 시간 간격 없이 같은 패킷을 계속 보낸다. 양쪽 무한 루프에는 탈출 조건이 없어 정상 흐름에서 소켓 정리 코드에 도달하지 않는다. 서버가 입력 대기와 화면 갱신을 함께 맡게 되면 두 작업의 실행 시점도 정해야 한다.</li>
+</ul>
+<p><small>분석 범위는 현재 솔루션, 프로젝트 설정, C++ 소스다. 실행 결과 측정은 포함하지 않았다.</small></p>
+</body></html>

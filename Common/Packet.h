@@ -30,10 +30,10 @@ struct Packet : public PacketHeader
 // 4Byte  = Char Data[4] --> PacketHeader 에 들어갈 수 있음!!
 struct MovePacket
 {
-	unsigned short X;
-	unsigned short Y;
+	short X;
+	short Y;
 
-	void SetPacket(unsigned short InX, unsigned short InY)
+	void SetPacket( short InX,  short InY)
 	{
 		X = InX;
 		Y = InY;
