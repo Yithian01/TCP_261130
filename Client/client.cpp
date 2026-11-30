@@ -1,9 +1,6 @@
 ﻿#define _CRT_SECURE_NO_WARNINGS
-#define _WINSOCK_DEPRECATED_NO_WARNINGS
 #include <iostream>
-#include <WinSock2.h>
-
-#pragma comment(lib, "ws2_32.lib")
+#include <Packet.h>
 
 int main()
 {
@@ -19,18 +16,19 @@ int main()
 
 	connect(ServerSocket, (sockaddr*)&ServerAddress, sizeof(ServerAddress));
 
-	FILE* ImageFile = fopen("image.png", "rb");
-
-	while (!feof(ImageFile))
+	while (1)
 	{
-		char Buffer[1024] = { 0, };
-		size_t ReadSize = fread(Buffer, sizeof(char), sizeof(Buffer), ImageFile);
+		Packet RecvData;
+		recv(ServerSocket, (char*)&RecvData.Length, 2, MSG_WAITALL);
+		recv(ServerSocket, (char*)&RecvData.Code, 2, MSG_WAITALL);
+		recv(ServerSocket, (char*)&RecvData.Data, ntohs(RecvData.Length), MSG_WAITALL);
 
-		int SentBytes = send(ServerSocket, Buffer, ReadSize, 0);
+		MovePacket Data;
+		memcpy(&Data, &RecvData.Data, ntohs(RecvData.Length));
+
+		printf("X = %d ", ntohs(Data.X));
+		printf("Y = %d\n", ntohs(Data.Y));
 	}
-
-	fclose(ImageFile);
-
 
 	shutdown(ServerSocket, SD_BOTH);
 	closesocket(ServerSocket);

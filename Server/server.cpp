@@ -1,16 +1,12 @@
-﻿#define _CRT_SECURE_NO_WARNINGS
-#define _WINSOCK_DEPRECATED_NO_WARNINGS
-#include <iostream>
-#include <WinSock2.h>
-#include <Windows.h>
+﻿#include <iostream>
+#include "Packet.h"
 
-#pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "ws2_32")
 
 int main()
 {
 	WSADATA wsaData;
 	WSAStartup(MAKEWORD(2, 2), &wsaData);
-
 	SOCKET ListenSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 	sockaddr_in ListenAddress{};
 	ListenAddress.sin_family = AF_INET;
@@ -22,21 +18,24 @@ int main()
 
 	SOCKET ClientSocket = accept(ListenSocket, nullptr, nullptr);
 
-	FILE* OutFile = fopen("image_copy.png", "wb");
-
-	int RecvBytes = 0;
-	do
+	while (1)
 	{
-		char Buffer[1024] = { 0, };
-		RecvBytes = recv(ClientSocket, Buffer, sizeof(Buffer), 0);
-		if (RecvBytes <= 0)
-		{
-			break;
-		}
-		size_t WriteSize = fwrite(Buffer, sizeof(char), RecvBytes, OutFile);
-	} while (RecvBytes > 0);
+		// serialize, flatbufferm, 
+		Packet SendPacket;
 
-	fclose(OutFile);
+		SendPacket.Code = htons(MOVE);
+		MovePacket Data;
+		Data.SetPacket(4000, 3521);
+
+		memcpy(&SendPacket.Data, &Data, sizeof(Data));
+		//Length   Code    Data
+		// [][]    [][]   [][][][]
+		//         MOVE     X | Y
+		SendPacket.SetLength(sizeof(Data)); // 총 8바이트
+
+		send(ClientSocket, (char*)&SendPacket, sizeof(Data) + 4, 0);
+	}
+
 
 	shutdown(ClientSocket, SD_BOTH);
 	closesocket(ClientSocket);
